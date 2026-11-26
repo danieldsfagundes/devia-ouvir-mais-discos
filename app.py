@@ -733,17 +733,23 @@ elif st.session_state.filtro_aba == "não avaliados":
 # 6. ABA: ESTATÍSTICAS
 elif st.session_state.filtro_aba == "estatísticas":
     st.subheader("📊 estatísticas da sua coleção")
-    df_avaliados_est = df_albums[df_albums['Status'].str.strip().str.lower() == 'avaliado']
+    df_avaliados_est = df_albums[
+        (df_albums['Status'].str.strip().str.lower() == 'avaliado') |
+        (df_albums['Cover_Rating'] > 0)
+    ]
     
+    total_avaliados = len(df_avaliados_est)
     media_discos = df_avaliados_est['Nota_Calculada'].mean() if not df_avaliados_est.empty else 0.0
     media_capas = df_avaliados_est['Cover_Rating'].astype(float).mean() if not df_avaliados_est.empty else 0.0
     
-    c_s1, c_s2, c_s3 = st.columns(3)
+    c_s1, c_s2, c_s3, c_s4 = st.columns(4)
     with c_s1:
         st.metric("total de discos catalogados", len(df_albums))
     with c_s2:
-        st.metric("média de nota dos discos", f"{media_discos:.1f} / 5")
+        st.metric("discos avaliados", total_avaliados)
     with c_s3:
+        st.metric("média de nota dos discos", f"{media_discos:.1f} / 5")
+    with c_s4:
         st.metric("média de nota das capas", f"{media_capas:.1f} / 5")
             
     st.markdown("---")
