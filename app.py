@@ -262,7 +262,8 @@ def aplicar_filtros_comuns(df_base, incluir_colecao=False):
         anos_disponiveis = sorted(df_base['Released'].dropna().unique().tolist())
         f_ano = st.selectbox("filtrar por ano", ["todos"] + [str(int(a)) for a in anos_disponiveis], key=f"ano_{st.session_state.filtro_aba}")
     with c4:
-        f_nota = st.selectbox("filtrar por nota final", ["todos", "1+", "2+", "3+", "4+", "5"], key=f"nota_{st.session_state.filtro_aba}")
+        opcoes_nota = ["todos", "0+", "1+", "2+", "3+", "3,5+", "4+", "4,5+", "5"]
+        f_nota = st.selectbox("filtrar por nota final", opcoes_nota, key=f"nota_{st.session_state.filtro_aba}")
         
     f_col = "todos"
     if incluir_colecao:
@@ -282,11 +283,21 @@ def aplicar_filtros_comuns(df_base, incluir_colecao=False):
     if f_ano != "todos":
         df_f = df_f[df_f['Released'].astype(int).astype(str) == f_ano]
     if f_nota != "todos":
-        val_nota = float(f_nota[0])
+        faixas_nota = {
+            "0+": (0.0, 1.0),
+            "1+": (1.0, 2.0),
+            "2+": (2.0, 3.0),
+            "3+": (3.0, 3.5),
+            "3,5+": (3.5, 4.0),
+            "4+": (4.0, 4.5),
+            "4,5+": (4.5, 5.0),
+        }
+        avaliados_mask = df_f['Cover_Rating'] > 0
         if f_nota == "5":
-            df_f = df_f[(df_f['Cover_Rating'] > 0) & (df_f['Nota_Calculada'] >= 5.0)]
-        else:
-            df_f = df_f[(df_f['Cover_Rating'] > 0) & (df_f['Nota_Calculada'] >= val_nota) & (df_f['Nota_Calculada'] < val_nota + 1.0)]
+            df_f = df_f[avaliados_mask & (df_f['Nota_Calculada'] >= 5.0)]
+        elif f_nota in faixas_nota:
+            nota_min, nota_max = faixas_nota[f_nota]
+            df_f = df_f[avaliados_mask & (df_f['Nota_Calculada'] >= nota_min) & (df_f['Nota_Calculada'] < nota_max)]
     if incluir_colecao and f_col != "todos":
         col_normalizada = df_f['Colecao'].str.strip().str.capitalize()
         if f_col == "Sim":
