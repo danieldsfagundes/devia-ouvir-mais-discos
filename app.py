@@ -178,6 +178,14 @@ def render_estrelas(num):
         return "⚪ Não avaliado"
     return "⭐" * n + "☆" * (5 - n)
 
+def formatar_nota_final(n_val, c_val):
+    if c_val <= 0:
+        return "Não avaliado"
+    nota_arredondada = round(float(n_val), 1)
+    if nota_arredondada >= 5.0:
+        return "5/5"
+    return f"{nota_arredondada:.1f}/5"
+
 def carregar_dados_online():
     try:
         response = requests.get(APPS_SCRIPT_URL, timeout=15)
@@ -421,7 +429,7 @@ if st.session_state.filtro_aba == "álbum do dia":
             st.markdown("alterar nota da capa (1 a 5)")
             feedback_estrelas = st.feedback("stars", key="pop_cov_feedback")
             
-            tot_p = st.number_input("total de músicas", 1, 30, int(float(album_alvo.get('Total_Tracks', 10))), key="pop_tot")
+            tot_p = st.number_input("total de músicas", 1, 90, int(float(album_alvo.get('Total_Tracks', 10))), key="pop_tot")
             lik_p = st.number_input("músicas que gostou", 0, tot_p, int(float(album_alvo.get('Liked_Tracks', 0))), key="pop_lik")
             
             colecao_atual = str(album_alvo.get('Colecao', 'Não')).strip().capitalize()
@@ -486,7 +494,7 @@ elif st.session_state.filtro_aba == "minhas avaliações":
                         ano_val = int(r['Released']) if pd.notna(r['Released']) else ''
                         c_val = int(float(r['Cover_Rating'])) if pd.notna(r['Cover_Rating']) else 0
                         n_val = float(r['Nota_Calculada'])
-                        str_nota = f"{n_val:.1f}/5" if c_val > 0 else "Não avaliado"
+                        str_nota = formatar_nota_final(n_val, c_val)
                         html_bandeira = obter_html_bandeira(pais_card)
                         
                         st.markdown(f"""
@@ -534,7 +542,7 @@ elif st.session_state.filtro_aba == "minhas avaliações":
                                 fb_ed = st.feedback("stars", key=f"hist_c_{flat_idx}")
                                 
                                 tot_val = int(float(row_sel.get('Total_Tracks', 10)))
-                                tot_f = st.number_input("total de músicas", 1, 30, tot_val, key=f"hist_tot_{flat_idx}")
+                                tot_f = st.number_input("total de músicas", 1, 90, tot_val, key=f"hist_tot_{flat_idx}")
                                 
                                 lik_val = int(float(row_sel.get('Liked_Tracks', 0)))
                                 lik_f = st.number_input("músicas que gostou", 0, tot_f, lik_val, key=f"hist_lik_{flat_idx}")
@@ -584,7 +592,7 @@ elif st.session_state.filtro_aba == "minha coleção":
                         ano_val = int(r['Released']) if pd.notna(r['Released']) else ''
                         c_val = int(float(r['Cover_Rating']))
                         n_val = float(r['Nota_Calculada'])
-                        str_nota = f"{n_val:.1f}/5" if c_val > 0 else "Não avaliado"
+                        str_nota = formatar_nota_final(n_val, c_val)
                         html_bandeira = obter_html_bandeira(pais_card)
                         
                         st.markdown(f"""
@@ -632,7 +640,7 @@ elif st.session_state.filtro_aba == "minha coleção":
                                 fb_ed = st.feedback("stars", key=f"col_c_{flat_idx}")
                                 
                                 tot_val = int(float(row_sel.get('Total_Tracks', 10)))
-                                tot_f = st.number_input("total de músicas", 1, 30, tot_val, key=f"col_tot_{flat_idx}")
+                                tot_f = st.number_input("total de músicas", 1, 90, tot_val, key=f"col_tot_{flat_idx}")
                                 
                                 lik_val = int(float(row_sel.get('Liked_Tracks', 0)))
                                 lik_f = st.number_input("músicas que gostou", 0, tot_f, lik_val, key=f"col_lik_{flat_idx}")
@@ -716,7 +724,7 @@ elif st.session_state.filtro_aba == "avaliar depois":
                         fb_ed = st.feedback("stars", key=f"direto_c_{idx}")
                         
                         tot_val = int(float(row_sel.get('Total_Tracks', 10)))
-                        tot_f = st.number_input("total de músicas", 1, 30, tot_val, key=f"direto_tot_{idx}")
+                        tot_f = st.number_input("total de músicas", 1, 90, tot_val, key=f"direto_tot_{idx}")
                         
                         lik_val = int(float(row_sel.get('Liked_Tracks', 0)))
                         lik_f = st.number_input("músicas que gostou", 0, tot_f, lik_val, key=f"direto_lik_{idx}")
@@ -809,7 +817,7 @@ elif st.session_state.filtro_aba == "estatísticas":
                         ano_val = int(r['Released']) if pd.notna(r['Released']) else ''
                         c_val = int(float(r['Cover_Rating']))
                         n_val = float(r['Nota_Calculada'])
-                        str_nota = f"{n_val:.1f}/5" if c_val > 0 else "Não avaliado"
+                        str_nota = formatar_nota_final(n_val, c_val)
                         html_bandeira = obter_html_bandeira(pais_card)
                         
                         st.markdown(f"""
@@ -857,7 +865,7 @@ elif st.session_state.filtro_aba == "estatísticas":
                                 fb_ed = st.feedback("stars", key=f"geral_c_{flat_idx}")
                                 
                                 tot_val = int(float(row_sel.get('Total_Tracks', 10)))
-                                tot_f = st.number_input("total de músicas", 1, 30, tot_val, key=f"geral_tot_{flat_idx}")
+                                tot_f = st.number_input("total de músicas", 1, 90, tot_val, key=f"geral_tot_{flat_idx}")
                                 
                                 lik_val = int(float(row_sel.get('Liked_Tracks', 0)))
                                 lik_f = st.number_input("músicas que gostou", 0, tot_f, lik_val, key=f"geral_lik_{flat_idx}")
@@ -902,7 +910,7 @@ elif st.session_state.filtro_aba == "inserir manualmente":
     
     c_m1, c_m2 = st.columns(2)
     with c_m1:
-        m_tot = st.number_input("total de músicas", 1, 30, 10, key="man_tot")
+        m_tot = st.number_input("total de músicas", 1, 90, 10, key="man_tot")
     with c_m2:
         m_lik = st.number_input("músicas que gostou", 0, m_tot, 0, key="man_lik")
         
