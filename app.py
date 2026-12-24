@@ -146,7 +146,7 @@ MAPA_ISO = {
 @st.cache_resource
 def _http_session():
     session = requests.Session()
-    session.headers.update({"User-Agent": "DeviaOuvirMaisDiscos/1.2"})
+    session.headers.update({"User-Agent": "DeviaOuvirMaisDiscos/1.3"})
     return session
 
 def chave_disco(artist, album, released):
@@ -199,115 +199,145 @@ def _normalizar_texto(texto):
         return ""
     s = unicodedata.normalize("NFKD", str(texto))
     s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = re.sub(r"\b(remaster(ed)?|deluxe|edition|anniversary|mono|stereo|live|version)\b", " ", s)
     s = re.sub(r"[^a-z0-9\s]", " ", s)
     s = re.sub(r"\b(o|os|a|as|the|el|la|los|las)\b", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
-def _pontuar_candidato(artist_alvo, album_alvo, artist_cand, album_cand):
+def _avaliar_candidato(artist_alvo, album_alvo, released_alvo, artist_cand, album_cand, year_cand=None):
     a_alvo = _normalizar_texto(artist_alvo)
     t_alvo = _normalizar_texto(album_alvo)
     a_cand = _normalizar_texto(artist_cand)
     t_cand = _normalizar_texto(album_cand)
 
-    score = 0
-    if a_alvo and a_cand:
-        if a_alvo == a_cand:
-            score += 50
-        elif a_alvo in a_cand or a_cand in a_alvo:
-            score += 30
+    if not a_alvo or not t_alvo or not a_cand or not t_cand:
+        return -1, False
 
-    if t_alvo and t_cand:
-        if t_alvo == t_cand:
-            score += 50
-        elif t_alvo in t_cand or t_cand in t_alvo:
-            score += 30
-        else:
-            palavras_alvo = set(t_alvo.split())
-            palavras_cand = set(t_cand.split())
-            if palavras_alvo:
-                score += int(25 * (len(palavras_alvo & palavras_cand) / len(palavras_alvo)))
-    return score
+    artista_ok = (a_alvo == a_cand) or (a_alvo in a_cand and len(a_alvo) >= 3) or (a_cand in a_alvo and len(a_cand) >= 3)
+    if not artista_ok:
+        return -1, False
 
-@st.cache_data(show_spinner=False, ttl=86400)
-def buscar_capa_album(artist, album, released=None):
-    artist_str = str(artist or "").strip()
-    album_str = str(album or "").strip()
-    if not artist_str and not album_str:
-        return None
+    palavras_alvo = set(t_alvo.split())
+    palavras_cand = set(t_cand.split())
+    if t_alvo == t_cand:
+        titulo_score = 60
+        titulo_ok = True
+    elif t_alvo in t_cand and len(t_cand) <= len(t_alvo) + 12:
+        titulo_score = 45
+        titulo_ok = True
+    elif palavras_alvo and palavras_alvo.issubset(palavras_cand) and len(palavras_cand) <= len(palavras_alvo) + 2:
+        titulo_score = 40
+        titulo_ok = True
+    else:
+        return -1, False
 
-    session = _http_session()
-    consultas = [f"{artist_str} {album_str}".strip()]
-    if album_str.lower().startswith("o "):
-        consultas.append(f"{artist_str} {album_str[2:]}".strip())
-
-    melhor_url = None
-    melhor_score = 0
-
-    for termo in consultas:
+    artista_score = 60 if a_alvo == a_cand else 35
+    ano_score = 0
+    if released_alvo and year_cand:
         try:
-            url = (
-                f"https://itunes.apple.com/search"
-                f"?term={urllib.parse.quote(termo)}&entity=album&country=BR&limit=6"
-            )
-            res = session.get(url, timeout=2.2)
-            if res.status_code == 200:
-                for item in res.json().get("results", []):
-                    score = _pontuar_candidato(
-                        artist_str,
-                        album_str,
-                        item.get("artistName", ""),
-                        item.get("collectionName", ""),
-                    )
-                    art = item.get("artworkUrl100", "")
-                    if score > melhor_score and art:
-                        melhor_score = score
-                        melhor_url = (
-                            art.replace("100x100bb.jpg", "600x600bb.jpg")
-                            .replace("100x100b.jpg", "600x600bb.jpg")
-                            .replace("100x100", "600x600")
-                        )
+            diff = abs(int(float(released_alvo)) - int(float(year_cand)))
+            if diff == 0:
+                ano_score = 25
+            elif diff <= 2:
+                ano_score = 10
         except Exception:
             pass
 
-        if melhor_score >= 75 and melhor_url:
+    return artista_score + titulo_score + ano_score, titulo_ok
+
+def _url_alta_resolucao_itunes(artwork_url):
+    if not artwork_url:
+        return None
+    return (
+        artwork_url.replace("100x100bb.jpg", "600x600bb.jpg")
+        .replace("100x100b.jpg", "600x600bb.jpg")
+        .replace("100x100", "600x600")
+    )
+
+@st.cache_data(show_spinner=False, ttl=86400)
+def buscar_capa_album(artist, album, released=None, cache_ver="v3"):
+    artist_str = str(artist or "").strip()
+    album_str = str(album or "").strip()
+    if not artist_str or not album_str:
+        return None
+
+    session = _http_session()
+    termos = [f"{artist_str} {album_str}".strip()]
+    if album_str.lower().startswith("o "):
+        termos.append(f"{artist_str} {album_str[2:]}".strip())
+
+    melhor_url = None
+    melhor_score = -1
+
+    # 1. iTunes Search (BR e US, exigindo match estrito de artista e álbum)
+    for pais in ("BR", "US"):
+        for termo in termos:
+            try:
+                url = (
+                    f"https://itunes.apple.com/search"
+                    f"?term={urllib.parse.quote(termo)}&entity=album&country={pais}&limit=10"
+                )
+                res = session.get(url, timeout=2.0)
+                if res.status_code != 200:
+                    continue
+                for item in res.json().get("results", []):
+                    ano_item = str(item.get("releaseDate", ""))[:4]
+                    score, ok = _avaliar_candidato(
+                        artist_str,
+                        album_str,
+                        released,
+                        item.get("artistName", ""),
+                        item.get("collectionName", ""),
+                        ano_item if ano_item.isdigit() else None,
+                    )
+                    if ok and score > melhor_score:
+                        art = _url_alta_resolucao_itunes(item.get("artworkUrl100", ""))
+                        if art:
+                            melhor_score = score
+                            melhor_url = art
+            except Exception:
+                pass
+        if melhor_score >= 120:
             return melhor_url
 
-    if melhor_url and melhor_score >= 55:
+    if melhor_url:
         return melhor_url
 
+    # 2. Fallback único: MusicBrainz + Cover Art Archive
     try:
-        query_mb = f'artist:"{artist_str}" AND release:"{album_str}"'
+        query_mb = f'artist:"{artist_str}" AND releasegroup:"{album_str}"'
         url_mb = (
             f"https://musicbrainz.org/ws/2/release-group/"
             f"?query={urllib.parse.quote(query_mb)}&fmt=json&limit=3"
         )
-        res_mb = session.get(url_mb, timeout=2.5)
+        res_mb = session.get(url_mb, timeout=2.0)
         if res_mb.status_code == 200:
-            grupos = res_mb.json().get("release-groups", [])
-            grupos_ordenados = sorted(
-                grupos,
-                key=lambda g: _pontuar_candidato(
+            candidatos = []
+            for g in res_mb.json().get("release-groups", []):
+                nome_art = " ".join(
+                    c.get("name", "") for c in g.get("artist-credit", []) if isinstance(c, dict)
+                )
+                ano_g = str(g.get("first-release-date", ""))[:4]
+                score, ok = _avaliar_candidato(
                     artist_str,
                     album_str,
-                    " ".join(
-                        c.get("name", "") for c in g.get("artist-credit", []) if isinstance(c, dict)
-                    ),
+                    released,
+                    nome_art,
                     g.get("title", ""),
-                ),
-                reverse=True,
-            )
-            for g in grupos_ordenados[:1]:
-                mbid = g.get("id")
-                if not mbid:
-                    continue
+                    ano_g if ano_g.isdigit() else None,
+                )
+                if ok and g.get("id"):
+                    candidatos.append((score, g.get("id")))
+            candidatos.sort(reverse=True)
+            for _, mbid in candidatos[:1]:
                 caa_url = f"https://coverartarchive.org/release-group/{mbid}/front-500"
-                check = session.head(caa_url, allow_redirects=True, timeout=1.8)
+                check = session.head(caa_url, allow_redirects=True, timeout=1.6)
                 if check.status_code == 200:
                     return caa_url
     except Exception:
         pass
 
-    return melhor_url
+    return None
 
 def carregar_dados_online():
     try:
@@ -478,6 +508,7 @@ if aba != st.session_state.filtro_aba:
 if st.sidebar.button("🔄 recarregar planilha"):
     if 'df_cache' in st.session_state:
         del st.session_state.df_cache
+    st.cache_data.clear()
     st.rerun()
 
 # 1. ABA: ÁLBUM DO DIA
