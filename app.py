@@ -143,6 +143,12 @@ MAPA_ISO = {
     "Etiópia": "et", "Etiopia": "et", "Ethiopia": "et"
 }
 
+@st.cache_resource
+def _http_session():
+    session = requests.Session()
+    session.headers.update({"User-Agent": "DeviaOuvirMaisDiscos/1.2"})
+    return session
+
 def chave_disco(artist, album, released):
     try:
         ano = int(float(released)) if pd.notna(released) and str(released).strip() != '' else 0
@@ -222,13 +228,14 @@ def _pontuar_candidato(artist_alvo, album_alvo, artist_cand, album_cand):
                 score += int(25 * (len(palavras_alvo & palavras_cand) / len(palavras_alvo)))
     return score
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=86400)
 def buscar_capa_album(artist, album, released=None):
     artist_str = str(artist or "").strip()
     album_str = str(album or "").strip()
     if not artist_str and not album_str:
         return None
 
+    session = _http_session()
     consultas = [f"{artist_str} {album_str}".strip()]
     if album_str.lower().startswith("o "):
         consultas.append(f"{artist_str} {album_str[2:]}".strip())
@@ -240,9 +247,9 @@ def buscar_capa_album(artist, album, released=None):
         try:
             url = (
                 f"https://itunes.apple.com/search"
-                f"?term={urllib.parse.quote(termo)}&entity=album&country=BR&limit=8"
+                f"?term={urllib.parse.quote(termo)}&entity=album&country=BR&limit=6"
             )
-            res = requests.get(url, timeout=4)
+            res = session.get(url, timeout=2.2)
             if res.status_code == 200:
                 for item in res.json().get("results", []):
                     score = _pontuar_candidato(
@@ -262,6 +269,9 @@ def buscar_capa_album(artist, album, released=None):
         except Exception:
             pass
 
+        if melhor_score >= 75 and melhor_url:
+            return melhor_url
+
     if melhor_url and melhor_score >= 55:
         return melhor_url
 
@@ -269,10 +279,9 @@ def buscar_capa_album(artist, album, released=None):
         query_mb = f'artist:"{artist_str}" AND release:"{album_str}"'
         url_mb = (
             f"https://musicbrainz.org/ws/2/release-group/"
-            f"?query={urllib.parse.quote(query_mb)}&fmt=json&limit=5"
+            f"?query={urllib.parse.quote(query_mb)}&fmt=json&limit=3"
         )
-        headers_mb = {"User-Agent": "DeviaOuvirMaisDiscos/1.0 (contato@exemplo.local)"}
-        res_mb = requests.get(url_mb, headers=headers_mb, timeout=5)
+        res_mb = session.get(url_mb, timeout=2.5)
         if res_mb.status_code == 200:
             grupos = res_mb.json().get("release-groups", [])
             grupos_ordenados = sorted(
@@ -287,12 +296,12 @@ def buscar_capa_album(artist, album, released=None):
                 ),
                 reverse=True,
             )
-            for g in grupos_ordenados[:3]:
+            for g in grupos_ordenados[:1]:
                 mbid = g.get("id")
                 if not mbid:
                     continue
                 caa_url = f"https://coverartarchive.org/release-group/{mbid}/front-500"
-                check = requests.head(caa_url, allow_redirects=True, timeout=4)
+                check = session.head(caa_url, allow_redirects=True, timeout=1.8)
                 if check.status_code == 200:
                     return caa_url
     except Exception:
@@ -302,7 +311,7 @@ def buscar_capa_album(artist, album, released=None):
 
 def carregar_dados_online():
     try:
-        response = requests.get(APPS_SCRIPT_URL, timeout=15)
+        response = _http_session().get(APPS_SCRIPT_URL, timeout=12)
         response.raise_for_status()
         dados_json = response.json()
         df = pd.DataFrame(dados_json)
@@ -356,7 +365,7 @@ def salvar_dados_online(df_novo):
     }
     try:
         with st.spinner("Sincronizando com o Google Sheets..."):
-            res = requests.post(APPS_SCRIPT_URL, json=payload, timeout=20)
+            res = _http_session().post(APPS_SCRIPT_URL, json=payload, timeout=18)
             res.raise_for_status()
         if 'df_cache' in st.session_state:
             del st.session_state.df_cache
