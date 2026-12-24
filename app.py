@@ -146,7 +146,7 @@ MAPA_ISO = {
 @st.cache_resource
 def _http_session():
     session = requests.Session()
-    session.headers.update({"User-Agent": "DeviaOuvirMaisDiscos/1.4"})
+    session.headers.update({"User-Agent": "DeviaOuvirMaisDiscos/1.5"})
     return session
 
 def chave_disco(artist, album, released):
@@ -257,7 +257,7 @@ def _url_alta_resolucao_itunes(artwork_url):
     )
 
 @st.cache_data(show_spinner=False, ttl=86400)
-def buscar_capa_album(artist, album, released=None, cache_ver="v4"):
+def buscar_capa_album(artist, album, released=None, cache_ver="v5"):
     artist_str = str(artist or "").strip()
     album_str = str(album or "").strip()
     if not artist_str or not album_str:
@@ -274,41 +274,11 @@ def buscar_capa_album(artist, album, released=None, cache_ver="v4"):
     melhor_url = None
     melhor_score = -1
 
-    # 1. Busca única rápida no iTunes (álbum + artista; ano entra no desempate)
-    termo_itunes = f"{album_str} {artist_str}".strip()
-    try:
-        url = (
-            f"https://itunes.apple.com/search"
-            f"?term={urllib.parse.quote(termo_itunes)}&entity=album&country=BR&limit=15"
-        )
-        res = session.get(url, timeout=1.6)
-        if res.status_code == 200:
-            for item in res.json().get("results", []):
-                ano_item = str(item.get("releaseDate", ""))[:4]
-                score, ok = _avaliar_candidato(
-                    artist_str,
-                    album_str,
-                    ano_limpo,
-                    item.get("artistName", ""),
-                    item.get("collectionName", ""),
-                    ano_item if ano_item.isdigit() else None,
-                )
-                if ok and score > melhor_score:
-                    art = _url_alta_resolucao_itunes(item.get("artworkUrl100", ""))
-                    if art:
-                        melhor_score = score
-                        melhor_url = art
-    except Exception:
-        pass
-
-    if melhor_url and melhor_score >= 115:
-        return melhor_url
-
-    # 2. Fallback rápido: Deezer API (álbum + artista + ano no desempate)
+    # 1. Prioridade: Deezer API (álbum + artista + ano no desempate)
     try:
         termo_dz = f'album:"{album_str}" artist:"{artist_str}"'
         url_dz = f"https://api.deezer.com/search/album?q={urllib.parse.quote(termo_dz)}&limit=8"
-        res_dz = session.get(url_dz, timeout=1.6)
+        res_dz = session.get(url_dz, timeout=1.5)
         if res_dz.status_code == 200:
             for item in res_dz.json().get("data", []):
                 ano_item = str(item.get("release_date", ""))[:4]
@@ -328,7 +298,55 @@ def buscar_capa_album(artist, album, released=None, cache_ver="v4"):
     except Exception:
         pass
 
+    if melhor_url and melhor_score >= 115:
+        return melhor_url
+
+    # 2. Fallback: iTunes Search
+    termo_itunes = f"{album_str} {artist_str}".strip()
+    try:
+        url = (
+            f"https://itunes.apple.com/search"
+            f"?term={urllib.parse.quote(termo_itunes)}&entity=album&country=BR&limit=12"
+        )
+        res = session.get(url, timeout=1.5)
+        if res.status_code == 200:
+            for item in res.json().get("results", []):
+                ano_item = str(item.get("releaseDate", ""))[:4]
+                score, ok = _avaliar_candidato(
+                    artist_str,
+                    album_str,
+                    ano_limpo,
+                    item.get("artistName", ""),
+                    item.get("collectionName", ""),
+                    ano_item if ano_item.isdigit() else None,
+                )
+                if ok and score > melhor_score:
+                    art = _url_alta_resolucao_itunes(item.get("artworkUrl100", ""))
+                    if art:
+                        melhor_score = score
+                        melhor_url = art
+    except Exception:
+        pass
+
     return melhor_url
+
+def resolver_capa_disco(df, row_or_idx):
+    if isinstance(row_or_idx, (int,)):
+        idx_s = row_or_idx
+        r = df.loc[idx_s]
+    else:
+        r = row_or_idx
+        m_idx = encontrar_indice_disco(df, r['Artist'], r['Album'], r['Released'])
+        idx_s = m_idx[0] if len(m_idx) > 0 else None
+
+    url_salva = str(r.get('Cover_URL', '')).strip()
+    if url_salva.startswith('http'):
+        return url_salva
+
+    capa = buscar_capa_album(str(r['Artist']), str(r['Album']), r['Released'])
+    if capa and idx_s is not None:
+        df.loc[idx_s, 'Cover_URL'] = capa
+    return capa
 
 def carregar_dados_online():
     try:
@@ -348,7 +366,7 @@ def carregar_dados_online():
         'Artist': '', 'Country': 'Brasil', 'Album': '', 'Released': '1975',
         'Cover_Rating': '0', 'Total_Tracks': '10', 'Liked_Tracks': '0',
         'Favorite_Track': '', 'My_Review': '', 'Spotify_Link': 'Spotify',
-        'Status': 'Pendente', 'Colecao': 'Não', 'Ultima_Audicao': ''
+        'Status': 'Pendente', 'Colecao': 'Não', 'Ultima_Audicao': '', 'Cover_URL': ''
     }
     for col, val_padrao in colunas_obrigatorias.items():
         if col not in df.columns:
@@ -357,6 +375,7 @@ def carregar_dados_online():
 
     df['Artist'] = df['Artist'].str.strip()
     df['Album'] = df['Album'].str.strip()
+    df['Cover_URL'] = df['Cover_URL'].str.strip()
     df['Cover_Rating'] = pd.to_numeric(df['Cover_Rating'], errors='coerce').fillna(0).astype(int)
     df['Total_Tracks'] = pd.to_numeric(df['Total_Tracks'], errors='coerce').fillna(10).astype(int)
     df['Liked_Tracks'] = pd.to_numeric(df['Liked_Tracks'], errors='coerce').fillna(0).astype(int)
@@ -374,7 +393,7 @@ def salvar_dados_online(df_novo):
     cols_ordem = [
         'Artist', 'Country', 'Album', 'Released', 'Cover_Rating', 
         'Total_Tracks', 'Liked_Tracks', 'Favorite_Track', 'My_Review', 
-        'Spotify_Link', 'Status', 'Colecao', 'Ultima_Audicao'
+        'Spotify_Link', 'Status', 'Colecao', 'Ultima_Audicao', 'Cover_URL'
     ]
     df_export = df_novo[cols_ordem].copy()
     for col in cols_ordem:
@@ -543,7 +562,7 @@ if st.session_state.filtro_aba == "álbum do dia":
             st.markdown(f"**País:** {html_bandeira} {pais_nome}", unsafe_allow_html=True)
             st.markdown(f"**Lançamento:** 📅 {int(album_alvo['Released']) if pd.notna(album_alvo['Released']) else ''}")
             
-            capa_url = buscar_capa_album(album_alvo['Artist'], album_alvo['Album'], album_alvo['Released'])
+            capa_url = resolver_capa_disco(df_albums, album_alvo)
             if capa_url:
                 st.image(capa_url, caption=album_alvo['Album'], width=280)
             else:
@@ -659,7 +678,7 @@ elif st.session_state.filtro_aba == "minhas avaliações":
                             
                             c_ed1, c_ed2 = st.columns(2)
                             with c_ed1:
-                                cap = buscar_capa_album(str(row_sel['Artist']), str(row_sel['Album']), row_sel['Released'])
+                                cap = resolver_capa_disco(df_albums, row_sel)
                                 if cap:
                                     st.image(cap, width=220)
                                 url_sp = obter_link_spotify(row_sel)
@@ -757,7 +776,7 @@ elif st.session_state.filtro_aba == "minha coleção":
                             
                             c_ed1, c_ed2 = st.columns(2)
                             with c_ed1:
-                                cap = buscar_capa_album(str(row_sel['Artist']), str(row_sel['Album']), row_sel['Released'])
+                                cap = resolver_capa_disco(df_albums, row_sel)
                                 if cap:
                                     st.image(cap, width=220)
                                 url_sp = obter_link_spotify(row_sel)
@@ -841,7 +860,7 @@ elif st.session_state.filtro_aba == "avaliar depois":
                     
                     c_ed1, c_ed2 = st.columns(2)
                     with c_ed1:
-                        cap = buscar_capa_album(str(row_sel['Artist']), str(row_sel['Album']), row_sel['Released'])
+                        cap = resolver_capa_disco(df_albums, row_sel)
                         if cap:
                             st.image(cap, width=220)
                         url_sp = obter_link_spotify(row_sel)
@@ -982,7 +1001,7 @@ elif st.session_state.filtro_aba == "estatísticas":
                             
                             c_ed1, c_ed2 = st.columns(2)
                             with c_ed1:
-                                cap = buscar_capa_album(str(row_sel['Artist']), str(row_sel['Album']), row_sel['Released'])
+                                cap = resolver_capa_disco(df_albums, row_sel)
                                 if cap:
                                     st.image(cap, width=220)
                                 url_sp = obter_link_spotify(row_sel)
@@ -1064,7 +1083,8 @@ elif st.session_state.filtro_aba == "inserir manualmente":
                     'Spotify_Link': str(m_spotify).strip(),
                     'Status': 'Avaliado',
                     'Colecao': str(m_colecao),
-                    'Ultima_Audicao': str(datetime.datetime.now(datetime.timezone.utc).date())
+                    'Ultima_Audicao': str(datetime.datetime.now(datetime.timezone.utc).date()),
+                    'Cover_URL': ''
                 }])
                 df_atualizado = pd.concat([df_albums, novo_registro], ignore_index=True)
                 salvar_dados_online(df_atualizado)
@@ -1089,7 +1109,8 @@ elif st.session_state.filtro_aba == "inserir manualmente":
                     'Spotify_Link': str(m_spotify).strip(),
                     'Status': 'Avaliar Depois',
                     'Colecao': str(m_colecao),
-                    'Ultima_Audicao': ''
+                    'Ultima_Audicao': '',
+                    'Cover_URL': ''
                 }])
                 df_atualizado = pd.concat([df_albums, novo_registro], ignore_index=True)
                 salvar_dados_online(df_atualizado)
